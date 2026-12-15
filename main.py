@@ -1,47 +1,66 @@
 
-class SignalManager:
-    def __init__(self, risk_reward_1=1.5, risk_reward_2=2.5):
-        self.risk_reward_1 = risk_reward_1
-        self.risk_reward_2 = risk_reward_2
-
-    def create_signal(self, analysis):
-        side = analysis.get("signal")
-        entry = analysis.get("price")
-
-        if side not in ("LONG", "SHORT") or not entry:
-            return None
-
-        entry = float(entry)
-        ema20 = float(analysis.get("ema20", entry))
-
-        # حد ضرر اولیه بر اساس EMA20
-        if side == "LONG":
-            stop_loss = min(ema20, entry * 0.99)
-            if stop_loss >= entry:
-                return None
-            risk = entry - stop_loss
-            take_profit_1 = entry + risk * self.risk_reward_1
-            take_profit_2 = entry + risk * self.risk_reward_2
-
-        else:
-            stop_loss = max(ema20, entry * 1.01)
-            if stop_loss <= entry:
-                return None
-            risk = stop_loss - entry
-            take_profit_1 = entry - risk * self.risk_reward_1
-            take_profit_2 = entry - risk * self.risk_reward_2
-
-        return {
-            "symbol": analysis.get("symbol", "UNKNOWN"),
-            "direction": side,
-            "entry": round(entry, 8),
-            "stop_loss": round(stop_loss, 8),
-            "take_profit_1": round(take_profit_1, 8),
-            "take_profit_2": round(take_profit_2, 8),
-            "risk_reward_1": self.risk_reward_1,
-            "risk_reward_2": self.risk_reward_2,
-            "rsi": analysis.get("rsi"),
-            "status": "SIGNAL_ONLY"
-        }
-
     
+import time
+import pandas as pd
+
+from market_data import BinanceMarketData
+from strategy import analyze_market
+from signal_manager import SignalManager
+
+TIMEFRAME = "15m"
+SCAN_INTERVAL = 60
+
+
+def main():
+    market = BinanceMarketData()
+    signal_manager = SignalManager()
+
+    print("CRYPTO SIGNAL BOT STARTED")
+    print("MODE: SIGNAL ONLY - NO REAL ORDERS")
+
+    while True:
+        try:
+            markets = market.get_markets()
+            print(f"\nScanning {len(markets)} markets...")
+
+            for symbol in markets:
+                try:
+                    candles = market.get_candles(
+                        symbol,
+                        TIMEFRAME,
+                        100
+                    )
+
+                    if not candles:
+                        continue
+
+                    df = pd.DataFrame(candles)
+                    analysis = analyze_market(df)
+                    analysis["symbol"] = symbol
+
+                    signal = signal_manager.create_signal(
+                        analysis
+                    )
+
+                    if signal:
+                        print("\n========== NEW SIGNAL ==========")
+                        for key, value in signal.items():
+                            print(f"{key}: {value}")
+                        print("================================")
+
+                    time.sleep(0.15)
+
+                except Exception as error:
+                    print(f"Error on {symbol}: {error}")
+
+            print("\nScan completed.")
+            time.sleep(SCAN_INTERVAL)
+
+        except Exception as error:
+            print("Market connection error:", error)
+            time.sleep(30)
+
+
+if __name__ == "__main__":
+    main()
+
